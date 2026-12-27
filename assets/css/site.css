@@ -196,6 +196,8 @@ h2, h3 { text-wrap: balance; }
 .filters button:hover { border-color: var(--fg); }
 .filters button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .log__body { --gutter: 150px; position: relative; padding-left: var(--gutter); margin-top: 8vh; }
+/* The graph's "now" line moves with the scroll. If the browser anchors scrolling to it, it scrolls the page to follow the line and the page runs away. */
+#log-graph { overflow-anchor: none; }
 #log-graph { position: absolute; left: 0; top: 0; width: var(--gutter); height: 100%; overflow: visible; }
 #log-graph path { fill: none; stroke-width: 1.5; opacity: .34; transition: opacity .25s, stroke-width .25s; }
 #log-graph circle { transition: opacity .25s; }
