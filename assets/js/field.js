@@ -158,13 +158,28 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
   }
+  /* Runs body(0) to body(n - 1) in slices of about 8 ms, handing control back to
+     the browser between slices so scrolling and clicks never wait on a figure.
+     Same calls in the same order, so the seeded figures come out identical. */
+  function each(n, body) {
+    return new Promise(function (done) {
+      var i = 0;
+      (function slice() {
+        var end = performance.now() + 8;
+        while (i < n) {
+          body(i++);
+          if ((i & 255) === 0 && performance.now() > end) break;
+        }
+        if (i < n) setTimeout(slice, 0); else done();
+      })();
+    });
+  }
   /* Random order means drawing fewer points thins every figure evenly. */
   function shuffle(a, R) {
-    for (var i = N - 1; i > 0; i--) {
-      var j = (R() * (i + 1)) | 0, i4 = i * 4, j4 = j * 4;
+    return each(N - 1, function (k) {
+      var i = N - 1 - k, j = (R() * (i + 1)) | 0, i4 = i * 4, j4 = j * 4;
       for (var c = 0; c < 4; c++) { var t = a[i4 + c]; a[i4 + c] = a[j4 + c]; a[j4 + c] = t; }
-    }
-    return a;
+    }).then(function () { return a; });
   }
   function gauss(R) { return Math.sqrt(-2 * Math.log(Math.max(R(), 1e-5))) * Math.cos(6.2832 * R()); }
 
@@ -184,14 +199,13 @@
   }
   function fromMask(data, w, h, worldW, fill, R) {
     var a = new Float32Array(N * 4), s = worldW / w;
-    for (var i = 0; i < N; i++) {
+    return each(N, function (i) {
       var px, py, tries = 0;
       do {
         px = (R() * w) | 0; py = (R() * h) | 0; tries++;
       } while (data[(py * w + px) * 4 + 3] < 128 && tries < 4000);
       fill(a, i * 4, (px - w / 2) * s + (R() - .5) * s, (h / 2 - py) * s + (R() - .5) * s, px, py);
-    }
-    return a;
+    }).then(function () { return a; });
   }
 
   var FIG = {
@@ -206,20 +220,22 @@
             c.width = W; c.height = H;
             var x = c.getContext('2d', { willReadFrequently: true });
             x.drawImage(img, 0, 0);
-            var d = x.getImageData(0, 0, W, H).data, lum = new Float32Array(W * H), blur = new Float32Array(W * H), i, px, py;
+            var d = x.getImageData(0, 0, W, H).data, lum = new Float32Array(W * H), blur = new Float32Array(W * H), i, px, py, l, p;
             for (i = 0; i < W * H; i++) lum[i] = d[i * 4] / 255;
             var rad = 4, xx, yy;
-            for (py = 0; py < H; py++) for (px = 0; px < W; px++) {
-              var sum = 0, cnt = 0;
-              for (yy = -rad; yy <= rad; yy += 2) for (xx = -rad; xx <= rad; xx += 2) {
-                var qx = px + xx, qy = py + yy;
-                if (qx >= 0 && qy >= 0 && qx < W && qy < H) { sum += lum[qy * W + qx]; cnt++; }
-              }
-              blur[py * W + px] = sum / cnt;
-            }
             var a = new Float32Array(N * 4), cx = 223, cy = 170, s = 2 / H;
-            for (i = 0; i < N; i++) {
-              var tries = 0, ok2 = false, l, p;
+            each(H, function (row) {
+              py = row;
+              for (px = 0; px < W; px++) {
+                var sum = 0, cnt = 0;
+                for (yy = -rad; yy <= rad; yy += 2) for (xx = -rad; xx <= rad; xx += 2) {
+                  var qx = px + xx, qy = py + yy;
+                  if (qx >= 0 && qy >= 0 && qx < W && qy < H) { sum += lum[qy * W + qx]; cnt++; }
+                }
+                blur[py * W + px] = sum / cnt;
+              }
+            }).then(function () { return each(N, function (i) {
+              var tries = 0, ok2 = false;
               while (!ok2 && tries++ < 3000) {
                 px = (R() * W) | 0; py = (R() * H) | 0;
                 var k = py * W + px;
@@ -238,8 +254,7 @@
               a[i * 4] = wx; a[i * 4 + 1] = wy;
               a[i * 4 + 2] = Math.sqrt(sph) * .58 - .1 + (l - .5) * .12;
               a[i * 4 + 3] = .2 + (1 - l) * .28;
-            }
-            ok(a);
+            }); }).then(function () { ok(a); }, no);
           };
           img.onerror = no;
           img.src = window.PORTRAIT_MAP;
@@ -288,7 +303,7 @@
       kind: 3, w: 3.1, h: 2.75, alpha: .9, max: 1,
       gen: function (R) {
         var a = new Float32Array(N * 4), L = 8;
-        for (var i = 0; i < N; i++) {
+        return each(N, function (i) {
           var l = (R() * L) | 0, y = -.86 + l * (1.72 / (L - 1)), o = i * 4;
           if (R() < .1) {
             var t = R() * 2 - 1, side = R();
@@ -301,8 +316,7 @@
             a[o] = Math.max(-1, Math.min(1, x)); a[o + 1] = y + gauss(R) * .004; a[o + 2] = Math.max(-.7, Math.min(.7, z));
             a[o + 3] = bad ? .9 : .28 + R() * .15;
           }
-        }
-        return a;
+        }).then(function () { return a; });
       }
     },
     /* Patchwork seen from orbit: each plot has its own row direction and vigour. */
@@ -317,7 +331,7 @@
           });
         }
         var a = new Float32Array(N * 4);
-        for (i = 0; i < N; i++) {
+        return each(N, function (i) {
           var x, y, tone = 0, ok = false, tries = 0;
           while (!ok && tries++ < 400) {
             x = (R() * 2 - 1) * 2.7; y = (R() * 2 - 1) * 1.45;
@@ -332,8 +346,7 @@
             tone = s.bad ? .85 : .08 + s.keep * .3; ok = true;
           }
           a[i * 4] = x; a[i * 4 + 1] = y; a[i * 4 + 2] = 0; a[i * 4 + 3] = tone;
-        }
-        return a;
+        }).then(function () { return a; });
       }
     },
     denied: {
@@ -473,12 +486,11 @@
         add(1.6, function (o) { // block, predicted while hidden
           a[o] = (R() - .5) * .13; a[o + 1] = by + .01 + R() * .13; a[o + 2] = .08; a[o + 3] = 3 + .95;
         });
-        for (var i = 0; i < N; i++) {
+        return each(N, function (i) {
           var u = R() * total, k = 0;
           while (parts[k][0] < u) k++;
           parts[k][1](i * 4);
-        }
-        return a;
+        }).then(function () { return a; });
       }
     },
     /* The last figure: everything on one clean line. */
@@ -496,12 +508,14 @@
 
   var ready = {};
   function store(name, data, R) {
-    FIG[name].tex = makeTex(shuffle(data, R));
-    ready[name] = true;
+    return shuffle(data, R).then(function (d) {
+      FIG[name].tex = makeTex(d);
+      ready[name] = true;
+    });
   }
   function build(name) {
     var def = FIG[name], R = rng(name.length * 1307 + name.charCodeAt(0));
-    var make = function () { return Promise.resolve(def.gen(R)).then(function (d) { store(name, d, R); }); };
+    var make = function () { return Promise.resolve(def.gen(R)).then(function (d) { return store(name, d, R); }); };
     if (def.font && document.fonts) return document.fonts.load(def.font, def.sample || 'A').then(make, make);
     return make();
   }
